@@ -1,0 +1,117 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root,
+:root[data-theme='mission-control-dark'] {
+  --bg-canvas: #0b0f19;
+  --bg-card: #111827;
+  --bg-elevated: #172033;
+  --border-subtle: #1e293b;
+  --text-primary: #f1f5f9;
+  --text-secondary: #94a3b8;
+  --accent-primary: #38bdf8;
+  --accent-secondary: #818cf8;
+  --anomaly-color: #f43f5e;
+  --healthy-color: #10b981;
+  --warning-color: #f59e0b;
+}
+
+:root[data-theme='cyber-emerald'] {
+  --bg-canvas: #07100e;
+  --bg-card: #0c1916;
+  --bg-elevated: #122420;
+  --border-subtle: #1b342e;
+  --text-primary: #ecfdf5;
+  --text-secondary: #86a89e;
+  --accent-primary: #10b981;
+  --accent-secondary: #2dd4bf;
+  --anomaly-color: #f43f5e;
+  --healthy-color: #34d399;
+  --warning-color: #f59e0b;
+}
+
+:root[data-theme='cyber-amber'] {
+  --bg-canvas: #09090b;
+  --bg-card: #18181b;
+  --bg-elevated: #202025;
+  --border-subtle: #27272a;
+  --text-primary: #fafafa;
+  --text-secondary: #a1a1aa;
+  --accent-primary: #f59e0b;
+  --accent-secondary: #fb923c;
+  --anomaly-color: #ef4444;
+  --healthy-color: #10b981;
+  --warning-color: #f59e0b;
+}
+
+:root[data-theme='arctic-light'] {
+  --bg-canvas: #f8fafc;
+  --bg-card: #ffffff;
+  --bg-elevated: #f1f5f9;
+  --border-subtle: #e2e8f0;
+  --text-primary: #0f172a;
+  --text-secondary: #64748b;
+  --accent-primary: #0284c7;
+  --accent-secondary: #6366f1;
+  --anomaly-color: #dc2626;
+  --healthy-color: #059669;
+  --warning-color: #d97706;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+/* Subtle mission-control grid background */
+.mission-grid-bg {
+  background-image: radial-gradient(var(--border-subtle) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+/* Custom scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border-subtle);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--text-secondary);
+}
+
+/* react-grid-layout overrides for dark-first mission control */
+.react-grid-item.react-grid-placeholder {
+  background: var(--accent-primary) !important;
+  opacity: 0.18 !important;
+  border-radius: 0.75rem !important;
+  border: 1px dashed var(--accent-primary) !important;
+}
+
+.react-grid-item > .react-resizable-handle::after {
+  border-right-color: var(--text-secondary) !important;
+  border-bottom-color: var(--text-secondary) !important;
+  opacity: 0.5;
+}
+
+.react-grid-item:hover > .react-resizable-handle::after {
+  border-right-color: var(--accent-primary) !important;
+  border-bottom-color: var(--accent-primary) !important;
+  opacity: 1;
+}

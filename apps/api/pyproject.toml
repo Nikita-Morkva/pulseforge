@@ -1,0 +1,11 @@
+[project]
+name = "pulseforge-api"
+version = "0.1.0"
+description = "PulseForge Monitoring Dashboard Builder Backend API"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+pythonpath = ["."]
