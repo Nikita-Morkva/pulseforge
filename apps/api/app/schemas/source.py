@@ -6,7 +6,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-SourceType = Literal["http_probe", "simulated_host", "simulated_service"]
+SourceType = Literal["http_probe", "simulated_host", "simulated_service", "local_host"]
 
 
 class DataSourceCreate(BaseModel):

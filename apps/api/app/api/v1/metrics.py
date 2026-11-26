@@ -12,6 +12,8 @@ from app.models.source import DataSource, MetricPoint
 from app.schemas.metrics import (
     InjectSpikeRequest,
     InjectSpikeResponse,
+    MetricIngestRequest,
+    MetricIngestResponse,
     MetricQueryPoint,
     MetricQueryRequest,
     MetricQueryResponse,
@@ -27,6 +29,7 @@ from app.services.math_engine import (
 from app.services.ws_manager import ws_manager
 
 router = APIRouter(prefix="/metrics", tags=["metrics"])
+ingest_router = APIRouter(tags=["metrics"])
 
 TIME_RANGE_MAP = {
     "5m": timedelta(minutes=5),
@@ -154,4 +157,42 @@ async def inject_spike(
         peak_value=peak_value,
         triggered_alerts=total_alerts,
         message="Synthetic spike injected and broadcast to live subscribers",
+    )
+
+
+@ingest_router.post("/ingest", response_model=MetricIngestResponse, status_code=status.HTTP_201_CREATED)
+async def ingest_metric(
+    payload: MetricIngestRequest,
+    db: AsyncSession = Depends(get_db),
+) -> MetricIngestResponse:
+    """Ingest an external push metric point, evaluate alerts, and broadcast live."""
+    source = await db.get(DataSource, payload.source_id)
+    if source is None:
+        raise AppError(status.HTTP_404_NOT_FOUND, "Data source not found", "SOURCE_NOT_FOUND")
+
+    point, events = await record_metric_and_evaluate(
+        session=db,
+        source=source,
+        metric_name=payload.metric_name,
+        value=payload.value,
+        is_up=payload.is_up,
+        status_code=200 if payload.is_up else 500,
+        broadcast=True,
+    )
+    await db.commit()
+
+    for dash_id in ws_manager.active_dashboard_ids():
+        health_payload = await compute_system_health(
+            db, z_threshold=ws_manager.get_z_threshold(dash_id)
+        )
+        await ws_manager.broadcast_dashboard(dash_id, health_payload)
+
+    return MetricIngestResponse(
+        point_id=point.id,
+        source_id=source.id,
+        metric_name=point.metric_name,
+        value=point.value,
+        is_up=point.is_up,
+        timestamp=point.timestamp,
+        triggered_alerts=len(events),
     )

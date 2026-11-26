@@ -66,7 +66,7 @@ export interface DashboardDetail extends DashboardSummary {
 export interface DataSource {
   id: string;
   name: string;
-  source_type: 'simulator' | 'http_probe';
+  source_type: 'simulator' | 'http_probe' | 'local_host' | 'simulated_service' | 'simulated_host';
   endpoint_url: string | null;
   scrape_interval_sec: number;
   is_active: boolean;

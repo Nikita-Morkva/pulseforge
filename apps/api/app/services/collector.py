@@ -10,6 +10,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import httpx
+import psutil
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -245,6 +246,22 @@ async def probe_source_once(session: AsyncSession, source: DataSource) -> list[M
             status_code=status_code,
         )
         created.append(pt)
+    elif source.source_type == "local_host":
+        readings = [
+            ("cpu_percent", round(float(psutil.cpu_percent(interval=None)), 2)),
+            ("memory_percent", round(float(psutil.virtual_memory().percent), 2)),
+            ("disk_percent", round(float(psutil.disk_usage("/").percent), 2)),
+        ]
+        for metric_name, val in readings:
+            pt, _ = await record_metric_and_evaluate(
+                session=session,
+                source=source,
+                metric_name=metric_name,
+                value=val,
+                is_up=True,
+                status_code=None,
+            )
+            created.append(pt)
     else:
         step = time.time() / 3.0
         for metric_name, val in _simulate_metrics(source.source_type, step):

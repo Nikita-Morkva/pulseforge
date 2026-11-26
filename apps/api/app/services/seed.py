@@ -5,6 +5,7 @@ import random
 import uuid
 from datetime import datetime, timedelta, timezone
 
+import psutil
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -50,7 +51,16 @@ async def seed_demo_data(session: AsyncSession) -> None:
         is_active=True,
         metadata_={"region": "global-edge", "tier": "external"},
     )
-    session.add_all([api_source, host_source, http_source])
+    local_host_source = DataSource(
+        id=uuid.uuid4(),
+        name="PulseForge Runtime Host",
+        source_type="local_host",
+        endpoint_url=None,
+        scrape_interval_sec=3,
+        is_active=True,
+        metadata_={"region": "local", "tier": "runtime", "metrics": ["cpu_percent", "memory_percent", "disk_percent"]},
+    )
+    session.add_all([api_source, host_source, http_source, local_host_source])
     await session.flush()
 
     # 2. Initial metric history (40 points per series over the last ~13 minutes)
@@ -73,6 +83,18 @@ async def seed_demo_data(session: AsyncSession) -> None:
             MetricPoint(source_id=host_source.id, metric_name="cpu_percent", value=cpu, is_up=True, status_code=None, timestamp=ts),
             MetricPoint(source_id=host_source.id, metric_name="memory_percent", value=mem, is_up=True, status_code=None, timestamp=ts),
             MetricPoint(source_id=http_source.id, metric_name="http_latency_ms", value=probe_lat, is_up=True, status_code=200, timestamp=ts),
+        ])
+
+    # Initial points for PulseForge Runtime Host
+    host_cpu = round(float(psutil.cpu_percent(interval=None)), 2)
+    host_mem = round(float(psutil.virtual_memory().percent), 2)
+    host_disk = round(float(psutil.disk_usage("/").percent), 2)
+    for offset_sec in (6, 3):
+        host_ts = now - timedelta(seconds=offset_sec)
+        points.extend([
+            MetricPoint(source_id=local_host_source.id, metric_name="cpu_percent", value=host_cpu, is_up=True, status_code=None, timestamp=host_ts),
+            MetricPoint(source_id=local_host_source.id, metric_name="memory_percent", value=host_mem, is_up=True, status_code=None, timestamp=host_ts),
+            MetricPoint(source_id=local_host_source.id, metric_name="disk_percent", value=host_disk, is_up=True, status_code=None, timestamp=host_ts),
         ])
     session.add_all(points)
 

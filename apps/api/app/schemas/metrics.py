@@ -74,3 +74,24 @@ class InjectSpikeResponse(BaseModel):
     peak_value: float
     triggered_alerts: int
     message: str
+
+
+class MetricIngestRequest(BaseModel):
+    """External push ingestion payload for POST /api/v1/ingest."""
+
+    source_id: uuid.UUID
+    metric_name: str = Field(..., min_length=1, max_length=64)
+    value: float
+    is_up: bool = True
+
+
+class MetricIngestResponse(BaseModel):
+    """Response payload after ingesting an external metric point."""
+
+    point_id: int
+    source_id: uuid.UUID
+    metric_name: str
+    value: float
+    is_up: bool
+    timestamp: datetime
+    triggered_alerts: int

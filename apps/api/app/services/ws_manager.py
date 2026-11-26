@@ -70,6 +70,10 @@ class ConnectionManager:
         """Return dashboard IDs that currently have connected clients."""
         return list(self._connections.keys())
 
+    def active_connections_count(self) -> int:
+        """Return total number of active WebSocket connections across all dashboards."""
+        return sum(len(clients) for clients in self._connections.values())
+
     @staticmethod
     def utc_iso() -> str:
         """Return current UTC ISO-8601 timestamp string."""

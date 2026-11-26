@@ -118,7 +118,7 @@ export const api = {
 
   createSource: (payload: {
     name: string;
-    source_type: 'simulator' | 'http_probe';
+    source_type: DataSource['source_type'];
     endpoint_url?: string | null;
     scrape_interval_sec: number;
     is_active?: boolean;

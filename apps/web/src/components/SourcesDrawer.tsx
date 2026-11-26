@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Globe, Play, Plus, Server, Trash2, X } from 'lucide-react';
+import { Check, Cpu, Globe, Play, Plus, Server, Terminal, Trash2, X } from 'lucide-react';
 import { api } from '@/lib/api';
 import type { DataSource } from '@/types/api';
 
@@ -12,13 +12,25 @@ interface SourcesDrawerProps {
 
 export function SourcesDrawer({ isOpen, onClose, sources, onRefresh }: SourcesDrawerProps) {
   const [name, setName] = useState('');
-  const [sourceType, setSourceType] = useState<'http_probe' | 'simulator'>('http_probe');
+  const [sourceType, setSourceType] = useState<'http_probe' | 'simulator' | 'local_host'>('http_probe');
   const [endpointUrl, setEndpointUrl] = useState('https://httpbin.org/status/200');
   const [intervalSec, setIntervalSec] = useState(5);
   const [submitting, setSubmitting] = useState(false);
   const [probingId, setProbingId] = useState<string | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
 
   if (!isOpen) return null;
+
+  const copyIngestCurl = async (sourceId: string) => {
+    const cmd = `curl -X POST http://localhost:8000/api/v1/ingest -H "Content-Type: application/json" -d '{"source_id":"${sourceId}","metric_name":"custom_latency_ms","value":185.5}'`;
+    try {
+      await navigator.clipboard.writeText(cmd);
+      setCopiedId(sourceId);
+      window.setTimeout(() => setCopiedId(null), 2000);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
 
   const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -100,10 +112,11 @@ export function SourcesDrawer({ isOpen, onClose, sources, onRefresh }: SourcesDr
                 <label className="block text-[11px] text-textSecondary mb-1">Type</label>
                 <select
                   value={sourceType}
-                  onChange={(e) => setSourceType(e.target.value as 'http_probe' | 'simulator')}
+                  onChange={(e) => setSourceType(e.target.value as 'http_probe' | 'simulator' | 'local_host')}
                   className="w-full bg-card border border-borderSubtle rounded-lg px-2.5 py-1.5 text-xs text-textPrimary"
                 >
                   <option value="http_probe">HTTP Probe</option>
+                  <option value="local_host">Live Host OS (psutil)</option>
                   <option value="simulator">Simulator</option>
                 </select>
               </div>
@@ -151,7 +164,12 @@ export function SourcesDrawer({ isOpen, onClose, sources, onRefresh }: SourcesDr
               Active Sources ({sources.length})
             </h3>
             {sources.map((src) => {
-              const Icon = src.source_type === 'http_probe' ? Globe : Server;
+              const Icon =
+                src.source_type === 'http_probe'
+                  ? Globe
+                  : src.source_type === 'local_host'
+                    ? Cpu
+                    : Server;
               return (
                 <div
                   key={src.id}
@@ -168,11 +186,26 @@ export function SourcesDrawer({ isOpen, onClose, sources, onRefresh }: SourcesDr
                       </span>
                     </div>
                     <p className="text-[11px] font-mono text-textSecondary mt-1 truncate">
-                      {src.endpoint_url || 'Built-in telemetry simulator'}
+                      {src.endpoint_url ||
+                        (src.source_type === 'local_host'
+                          ? 'Live OS CPU / RAM / Disk (psutil)'
+                          : 'Built-in telemetry simulator')}
                     </p>
                   </div>
 
                   <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => copyIngestCurl(src.id)}
+                      className="p-1.5 rounded-lg bg-card hover:bg-accentPrimary/15 text-textSecondary hover:text-accentPrimary border border-borderSubtle"
+                      title="Copy Push API cURL (/api/v1/ingest)"
+                    >
+                      {copiedId === src.id ? (
+                        <Check className="w-3.5 h-3.5 text-healthy" />
+                      ) : (
+                        <Terminal className="w-3.5 h-3.5" />
+                      )}
+                    </button>
                     <button
                       type="button"
                       onClick={() => handleProbe(src.id)}
