@@ -27,7 +27,7 @@ export function AlertFeedWidget({ widget, alerts, onAcknowledge }: AlertFeedWidg
   return (
     <div className="h-full overflow-y-auto space-y-1.5 pr-1">
       {visibleAlerts.map((alert) => {
-        const ts = alert.timestamp || alert.created_at;
+        const ts = alert.triggered_at || alert.timestamp || alert.created_at;
         const timeStr = ts
           ? new Date(ts).toLocaleTimeString([], {
               hour12: false,

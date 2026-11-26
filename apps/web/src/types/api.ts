@@ -106,14 +106,31 @@ export interface MetricsQueryResponse {
   points: MetricPoint[];
 }
 
+export type AlertConditionType = 'gt' | 'lt' | 'z_score_gt' | 'downtime';
+export type AlertSeverity = 'info' | 'warning' | 'critical';
+
+export interface AlertRule {
+  id: string;
+  source_id: string;
+  name: string;
+  metric_name: string;
+  condition_type: AlertConditionType;
+  threshold_value: number;
+  severity: AlertSeverity;
+  is_enabled: boolean;
+  created_at: string;
+}
+
 export interface AlertEvent {
   id: string;
   rule_id: string | null;
-  source_id: string;
-  severity: 'info' | 'warning' | 'critical';
+  source_id?: string;
+  severity: AlertSeverity;
   message: string;
   observed_value: number | null;
   acknowledged: boolean;
+  triggered_at?: string;
+  resolved_at?: string | null;
   created_at?: string;
   timestamp?: string;
 }

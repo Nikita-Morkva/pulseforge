@@ -1,4 +1,4 @@
-import { GripVertical, Trash2 } from 'lucide-react';
+import { Copy, GripVertical, Maximize2, Trash2 } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { Widget } from '@/types/api';
 
@@ -7,6 +7,8 @@ interface WidgetCardProps {
   isKiosk: boolean;
   statusColor?: 'healthy' | 'warning' | 'anomaly';
   subtitle?: string;
+  onInspect?: (widget: Widget) => void;
+  onDuplicate?: (widget: Widget) => void;
   onDelete: (widgetId: string) => void;
   children: ReactNode;
 }
@@ -16,6 +18,8 @@ export function WidgetCard({
   isKiosk,
   statusColor = 'healthy',
   subtitle,
+  onInspect,
+  onDuplicate,
   onDelete,
   children,
 }: WidgetCardProps) {
@@ -27,9 +31,9 @@ export function WidgetCard({
         : 'bg-healthy shadow-[0_0_8px_var(--healthy-color)]';
 
   return (
-    <div className="flex flex-col h-full w-full rounded-xl border border-borderSubtle bg-card/95 backdrop-blur-sm shadow-lg overflow-hidden transition-colors">
+    <div className="glass-card flex flex-col h-full w-full rounded-xl border border-borderSubtle overflow-hidden">
       {/* Header */}
-      <div className="flex items-center justify-between px-3 py-2 border-b border-borderSubtle/80 bg-elevated/40 shrink-0">
+      <div className="flex items-center justify-between px-3 py-2 border-b border-borderSubtle/80 bg-elevated/45 shrink-0">
         <div className="flex items-center gap-2 min-w-0">
           {!isKiosk && (
             <span
@@ -50,11 +54,31 @@ export function WidgetCard({
           )}
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-1 shrink-0">
           {subtitle && (
-            <span className="text-[11px] font-mono text-textSecondary hidden sm:inline">
+            <span className="text-[11px] font-mono text-textSecondary hidden sm:inline mr-1">
               {subtitle}
             </span>
+          )}
+          {!isKiosk && onInspect && (
+            <button
+              type="button"
+              onClick={() => onInspect(widget)}
+              className="p-1 rounded hover:bg-accentPrimary/15 text-textSecondary hover:text-accentPrimary transition-colors"
+              title="Inspect / Expand widget"
+            >
+              <Maximize2 className="w-3.5 h-3.5" />
+            </button>
+          )}
+          {!isKiosk && onDuplicate && (
+            <button
+              type="button"
+              onClick={() => onDuplicate(widget)}
+              className="p-1 rounded hover:bg-accentSecondary/15 text-textSecondary hover:text-accentSecondary transition-colors"
+              title="Duplicate widget"
+            >
+              <Copy className="w-3.5 h-3.5" />
+            </button>
           )}
           {!isKiosk && (
             <button

@@ -1,8 +1,9 @@
-import { useMemo, useRef } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Responsive, WidthProvider, type Layout } from 'react-grid-layout';
 import 'react-grid-layout/css/styles.css';
 import 'react-resizable/css/styles.css';
 import { WidgetCard } from '@/components/WidgetCard';
+import { WidgetInspectorModal } from '@/components/WidgetInspectorModal';
 import { TimeseriesWidget } from '@/components/widgets/TimeseriesWidget';
 import { KpiGaugeWidget } from '@/components/widgets/KpiGaugeWidget';
 import { BarDistributionWidget } from '@/components/widgets/BarDistributionWidget';
@@ -33,6 +34,7 @@ interface DashboardGridProps {
   health: HealthUpdateEvent | null;
   latestTick: MetricTickEvent | null;
   isKiosk: boolean;
+  onDuplicateWidget?: (widget: Widget) => void;
   onDeleteWidget: (widgetId: string) => void;
   onAcknowledgeAlert: (alertId: string) => void;
   onLayoutPersisted?: (items: Array<{ id: string; x: number; y: number; w: number; h: number }>) => void;
@@ -49,10 +51,12 @@ export function DashboardGrid({
   health,
   latestTick,
   isKiosk,
+  onDuplicateWidget,
   onDeleteWidget,
   onAcknowledgeAlert,
   onLayoutPersisted,
 }: DashboardGridProps) {
+  const [inspectedWidget, setInspectedWidget] = useState<Widget | null>(null);
   const debounceRef = useRef<number | null>(null);
   const lastSignatureRef = useRef<string>('');
 
@@ -195,6 +199,8 @@ export function DashboardGrid({
                 isKiosk={isKiosk}
                 statusColor={isAnomWidget ? 'anomaly' : 'healthy'}
                 subtitle={widget.config.metric_name}
+                onInspect={setInspectedWidget}
+                onDuplicate={onDuplicateWidget}
                 onDelete={onDeleteWidget}
               >
                 {renderWidgetBody(widget)}
@@ -203,6 +209,16 @@ export function DashboardGrid({
           );
         })}
       </ResponsiveGridLayout>
+
+      <WidgetInspectorModal
+        widget={inspectedWidget}
+        onClose={() => setInspectedWidget(null)}
+        sources={sources}
+        zThreshold={zThreshold}
+        timeRange={timeRange}
+        latestTick={latestTick}
+        renderBody={renderWidgetBody}
+      />
     </div>
   );
 }

@@ -1,5 +1,8 @@
 import type {
+  AlertConditionType,
   AlertEvent,
+  AlertRule,
+  AlertSeverity,
   DashboardDetail,
   DashboardSummary,
   DataSource,
@@ -176,7 +179,40 @@ export const api = {
       }),
     }),
 
-  // Alerts
+  // Alerts & Rules
+  listAlertRules: () => request<AlertRule[]>('/api/v1/alerts/rules'),
+
+  createAlertRule: (payload: {
+    source_id: string;
+    name: string;
+    metric_name: string;
+    condition_type: AlertConditionType;
+    threshold_value: number;
+    severity?: AlertSeverity;
+    is_enabled?: boolean;
+  }) =>
+    request<AlertRule>('/api/v1/alerts/rules', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  updateAlertRule: (
+    id: string,
+    payload: Partial<{
+      name: string;
+      threshold_value: number;
+      severity: AlertSeverity;
+      is_enabled: boolean;
+    }>,
+  ) =>
+    request<AlertRule>(`/api/v1/alerts/rules/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+
+  deleteAlertRule: (id: string) =>
+    request<void>(`/api/v1/alerts/rules/${id}`, { method: 'DELETE' }),
+
   listAlertEvents: (limit = 50, acknowledged?: boolean) => {
     const params = new URLSearchParams({ limit: String(limit) });
     if (acknowledged !== undefined) {
@@ -186,6 +222,11 @@ export const api = {
   },
 
   acknowledgeAlert: (id: string) =>
+    request<AlertEvent>(`/api/v1/alerts/events/${id}/acknowledge`, {
+      method: 'POST',
+    }),
+
+  acknowledgeAlertEvent: (id: string) =>
     request<AlertEvent>(`/api/v1/alerts/events/${id}/acknowledge`, {
       method: 'POST',
     }),
