@@ -10,6 +10,7 @@ from app.api.errors import AppError
 from app.database import get_db
 from app.models.source import DataSource, MetricPoint
 from app.schemas.metrics import (
+    ForecastPoint,
     InjectSpikeRequest,
     InjectSpikeResponse,
     MetricIngestRequest,
@@ -22,6 +23,7 @@ from app.schemas.metrics import (
 from app.services.collector import compute_system_health, record_metric_and_evaluate
 from app.services.math_engine import (
     compute_ema,
+    compute_forecast,
     compute_percentiles,
     compute_sla,
     compute_z_scores,
@@ -94,11 +96,18 @@ async def query_metrics(
         sla_percent=sla,
         anomaly_count=sum(1 for flag in anomaly_flags if flag),
     )
+    forecast_raw = compute_forecast(
+        values,
+        [row.timestamp for row in rows],
+        steps=payload.forecast_steps,
+    )
+
     return MetricQueryResponse(
         source_id=payload.source_id,
         metric_name=payload.metric_name,
         summary=summary,
         points=points,
+        forecast=[ForecastPoint(**fp) for fp in forecast_raw],
     )
 
 

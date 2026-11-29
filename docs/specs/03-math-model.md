@@ -112,3 +112,25 @@ $$H = 0.40(99.0) + 0.25(75.0) + 0.20(75.0) + 0.15(60.0) = 39.6 + 18.75 + 15.0 + 
 2. `compute_z_scores` on a constant array `[50.0] * 20` returns `0.0` for all points without `ZeroDivisionError` or `NaN`.
 3. Lowering $\sigma$ from `3.0` to `1.5` monotonically increases or preserves `anomaly_count` on any non-constant dataset.
 4. `compute_health_index` always returns a float in `[0.0, 100.0]` and correctly classifies `healthy`, `degraded`, and `critical`.
+
+
+---
+
+## 6. Linear Trend Forecasting & 95% Confidence Band
+
+To project short-term metric trajectories ($k = 1 \dots H_{\text{steps}}$ future intervals ahead of $x_{n-1}$), PulseForge fits an Ordinary Least Squares (OLS) linear trend over the active window $W = \{x_0, x_1, \dots, x_{n-1}\}$:
+
+$$y_i = \beta_0 + \beta_1 i, \quad \beta_1 = \frac{\sum_{i=0}^{n-1}(i - \bar{i})(x_i - \bar{x})}{\sum_{i=0}^{n-1}(i - \bar{i})^2 + \epsilon}, \quad \beta_0 = \bar{x} - \beta_1 \bar{i}$$
+
+where $\epsilon = 10^{-9}$ guards against $n < 2$ or zero variance.
+
+For each future step $j = 1 \dots H_{\text{steps}}$ (at index $t_j = n - 1 + j$), the point forecast and residual standard error $\sigma_{\text{res}}$ are:
+
+$$\hat{x}_{n-1+j} = \beta_0 + \beta_1 (n - 1 + j), \qquad \sigma_{\text{res}} = \sqrt{\frac{1}{\max(1, n - 2)} \sum_{i=0}^{n-1} (x_i - (\beta_0 + \beta_1 i))^2}$$
+
+The 95% prediction confidence band is:
+
+$$\text{Lower}_j = \hat{x}_{n-1+j} - 1.96 \cdot \sigma_{\text{res}} \cdot \sqrt{1 + \frac{j}{n}}, \qquad \text{Upper}_j = \hat{x}_{n-1+j} + 1.96 \cdot \sigma_{\text{res}} \cdot \sqrt{1 + \frac{j}{n}}$$
+
+### Edge-Case Guard
+- If $n < 3$ or $H_{\text{steps}} \le 0$, return an empty forecast list `[]`.

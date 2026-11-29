@@ -12,9 +12,9 @@ description: Spec-Driven Development workflow for PulseForge. Use before designi
    - REST & WebSocket contracts -> `docs/specs/02-api-and-ws.md`
    - Math & Anomaly Detection -> `docs/specs/03-math-model.md`
    - UI Builder & Widgets -> `docs/specs/04-ui-builder.md`
-3. **Spec Format**:
-   - Purpose & scope
-   - Data models / schemas / exact field types
-   - API / WS payloads with JSON examples
-   - Acceptance criteria & test cases
-4. **Implement & Verify**: Only write code in `apps/api` or `apps/web` after the spec is written, then verify against acceptance criteria.
+3. **Reusable Mermaid Templates** (for both SDD specs and Coursework docs):
+   - **Data Flow**: `flowchart LR` with subgraphs for `External`, `API`, `DB`, `Web`.
+   - **Database**: `erDiagram` with `||--o{` cardinality and PK/FK annotations.
+   - **Real-time Lifecycle**: `sequenceDiagram` with `autonumber` and `loop`/`alt` blocks.
+4. **Sync Rule**: Whenever a new endpoint or math model is added, update the corresponding `docs/specs/*.md` file in the same milestone.
+5. **Implement & Verify**: Only write code in `apps/api` or `apps/web` after the spec is updated, then verify with `docker-verify`.

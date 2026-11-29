@@ -1,9 +1,11 @@
 """Unit tests for the NumPy Math & Anomaly Detection Engine (03-math-model.md)."""
 
 import math
+from datetime import datetime, timedelta, timezone
 
 from app.services.math_engine import (
     compute_ema,
+    compute_forecast,
     compute_health_index,
     compute_percentiles,
     compute_sla,
@@ -92,3 +94,19 @@ def test_compute_health_index_bands_and_clamping() -> None:
     critical = compute_health_index(sla=10.0, p95_ms=900.0, anomaly_count=10, total_points=20, resource_utilization=95.0)
     assert 0.0 <= critical["health_index"] < 50.0
     assert critical["status"] == "critical"
+
+
+def test_compute_forecast_linear_trend_and_edge_cases() -> None:
+    """Verify OLS linear trend forecasting and 95% confidence bounds."""
+    base = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    ts = [base + timedelta(seconds=20 * i) for i in range(5)]
+    assert compute_forecast([10.0, 20.0], ts[:2], steps=4) == []
+    assert compute_forecast([10.0, 20.0, 30.0, 40.0, 50.0], ts, steps=0) == []
+
+    fc = compute_forecast([10.0, 20.0, 30.0, 40.0, 50.0], ts, steps=3)
+    assert len(fc) == 3
+    assert math.isclose(fc[0]["value"], 60.0, abs_tol=1e-2)
+    assert math.isclose(fc[1]["value"], 70.0, abs_tol=1e-2)
+    assert math.isclose(fc[2]["value"], 80.0, abs_tol=1e-2)
+    assert fc[0]["timestamp"] == ts[-1] + timedelta(seconds=20)
+    assert fc[0]["lower"] <= fc[0]["value"] <= fc[0]["upper"]

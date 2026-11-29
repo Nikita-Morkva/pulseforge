@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { EChartsOption } from 'echarts';
 import { EChartBox } from '@/components/EChartBox';
 import { api } from '@/lib/api';
-import type { MetricPoint, MetricTickEvent, TimeRange, Widget } from '@/types/api';
+import type { ForecastPoint, MetricPoint, MetricTickEvent, TimeRange, Widget } from '@/types/api';
 import type { ThemePreset } from '@/types/theme';
 
 interface TimeseriesWidgetProps {
@@ -23,6 +23,8 @@ export function TimeseriesWidget({
   fallbackSourceId,
 }: TimeseriesWidgetProps) {
   const [points, setPoints] = useState<MetricPoint[]>([]);
+  const [forecast, setForecast] = useState<ForecastPoint[]>([]);
+  const [showForecast, setShowForecast] = useState(true);
   const [loading, setLoading] = useState(true);
 
   const sourceId = widget.config.source_id || fallbackSourceId;
@@ -50,10 +52,14 @@ export function TimeseriesWidget({
       .then((res) => {
         if (!cancelled) {
           setPoints(res.points || []);
+          setForecast(res.forecast || []);
         }
       })
       .catch(() => {
-        if (!cancelled) setPoints([]);
+        if (!cancelled) {
+          setPoints([]);
+          setForecast([]);
+        }
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -87,24 +93,49 @@ export function TimeseriesWidget({
   }, [latestTick, sourceId, metricName]);
 
   const option = useMemo<EChartsOption>(() => {
-    const labels = points.map((p) => {
-      const d = new Date(p.timestamp);
+    const activeForecast = showForecast ? forecast : [];
+    const formatTs = (ts: string) => {
+      const d = new Date(ts);
       return Number.isNaN(d.getTime())
-        ? p.timestamp
+        ? ts
         : d.toLocaleTimeString([], { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' });
-    });
+    };
 
-    const rawSeries = points.map((p) => Number(p.value.toFixed(2)));
-    const emaSeries = points.map((p) => (p.ema !== null ? Number(p.ema.toFixed(2)) : null));
+    const labels = [
+      ...points.map((p) => formatTs(p.timestamp)),
+      ...activeForecast.map((f) => `+${formatTs(f.timestamp)}`),
+    ];
+
+    const padNulls = activeForecast.map(() => null);
+    const rawSeries = [...points.map((p) => Number(p.value.toFixed(2))), ...padNulls];
+    const emaSeries = [...points.map((p) => (p.ema !== null ? Number(p.ema.toFixed(2)) : null)), ...padNulls];
 
     // Re-evaluate Z-Score threshold live from What-If slider
-    const anomalySeries = points.map((p) => {
-      const isAnom =
-        p.z_score !== null && p.z_score !== undefined
-          ? Math.abs(p.z_score) > zThreshold
-          : p.is_anomaly;
-      return isAnom ? Number(p.value.toFixed(2)) : null;
-    });
+    const anomalySeries = [
+      ...points.map((p) => {
+        const isAnom =
+          p.z_score !== null && p.z_score !== undefined
+            ? Math.abs(p.z_score) > zThreshold
+            : p.is_anomaly;
+        return isAnom ? Number(p.value.toFixed(2)) : null;
+      }),
+      ...padNulls,
+    ];
+
+    const lastVal = points.length > 0 ? Number(points[points.length - 1].value.toFixed(2)) : null;
+    const prefixNulls = points.length > 1 ? points.slice(0, -1).map(() => null) : [];
+    const forecastSeries =
+      activeForecast.length > 0 && points.length > 0
+        ? [...prefixNulls, lastVal, ...activeForecast.map((f) => Number(f.value.toFixed(2)))]
+        : [];
+    const upperSeries =
+      activeForecast.length > 0 && points.length > 0
+        ? [...prefixNulls, lastVal, ...activeForecast.map((f) => Number(f.upper.toFixed(2)))]
+        : [];
+    const lowerSeries =
+      activeForecast.length > 0 && points.length > 0
+        ? [...prefixNulls, lastVal, ...activeForecast.map((f) => Number(f.lower.toFixed(2)))]
+        : [];
 
     return {
       animationDuration: 300,
@@ -179,9 +210,34 @@ export function TimeseriesWidget({
           },
           z: 10,
         },
+        ...(forecastSeries.length > 0
+          ? [
+              {
+                name: 'Forecast (OLS)',
+                type: 'line' as const,
+                data: forecastSeries,
+                showSymbol: false,
+                lineStyle: { color: theme.healthy, width: 2, type: 'dashed' as const },
+              },
+              {
+                name: '95% CI Upper',
+                type: 'line' as const,
+                data: upperSeries,
+                showSymbol: false,
+                lineStyle: { color: theme.healthy, width: 1, type: 'dotted' as const, opacity: 0.45 },
+              },
+              {
+                name: '95% CI Lower',
+                type: 'line' as const,
+                data: lowerSeries,
+                showSymbol: false,
+                lineStyle: { color: theme.healthy, width: 1, type: 'dotted' as const, opacity: 0.45 },
+              },
+            ]
+          : []),
       ],
     };
-  }, [points, theme, zThreshold, metricName, emaPeriod]);
+  }, [points, forecast, showForecast, theme, zThreshold, metricName, emaPeriod]);
 
   if (!sourceId) {
     return (
@@ -199,5 +255,23 @@ export function TimeseriesWidget({
     );
   }
 
-  return <EChartBox option={option} />;
+  return (
+    <div className="relative h-full w-full">
+      {forecast.length > 0 && (
+        <button
+          type="button"
+          onClick={() => setShowForecast((v) => !v)}
+          className={`absolute top-0 left-1 z-20 px-2 py-0.5 rounded-md text-[10px] font-mono border transition-colors ${
+            showForecast
+              ? 'bg-healthy/15 text-healthy border-healthy/40'
+              : 'bg-elevated/80 text-textSecondary border-borderSubtle hover:text-textPrimary'
+          }`}
+          title="Toggle OLS Linear Trend Forecast + 95% CI"
+        >
+          {showForecast ? 'Forecast ON' : 'Forecast OFF'}
+        </button>
+      )}
+      <EChartBox option={option} />
+    </div>
+  );
 }

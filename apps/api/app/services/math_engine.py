@@ -1,6 +1,7 @@
 """Deterministic NumPy-based mathematical and anomaly detection engine."""
 
 from collections.abc import Sequence
+from datetime import datetime, timedelta
 from typing import Any
 
 import numpy as np
@@ -135,3 +136,52 @@ def compute_health_index(
             "saturation": round(s_res, 2),
         },
     }
+
+
+def compute_forecast(
+    values: Sequence[float],
+    timestamps: Sequence[datetime],
+    steps: int = 6,
+) -> list[dict[str, Any]]:
+    """Compute OLS linear trend forecast with 95% confidence band.
+
+    Returns an empty list if fewer than 3 observations or ``steps <= 0``.
+    """
+    n = len(values)
+    if n < 3 or steps <= 0 or len(timestamps) != n:
+        return []
+
+    y = np.asarray(values, dtype=float)
+    x = np.arange(n, dtype=float)
+    x_mean = float(np.mean(x))
+    y_mean = float(np.mean(y))
+
+    dx = x - x_mean
+    dy = y - y_mean
+    beta_1 = float(np.sum(dx * dy) / (np.sum(dx * dx) + EPSILON))
+    beta_0 = y_mean - beta_1 * x_mean
+
+    fitted = beta_0 + beta_1 * x
+    residuals = y - fitted
+    sigma_res = float(np.sqrt(np.sum(residuals * residuals) / max(1, n - 2)))
+
+    deltas = [
+        (timestamps[i] - timestamps[i - 1]).total_seconds()
+        for i in range(1, n)
+        if timestamps[i] > timestamps[i - 1]
+    ]
+    step_sec = float(np.median(deltas)) if deltas else 20.0
+    last_ts = timestamps[-1]
+
+    out: list[dict[str, Any]] = []
+    for j in range(1, steps + 1):
+        idx = float(n - 1 + j)
+        y_hat = beta_0 + beta_1 * idx
+        margin = 1.96 * sigma_res * float(np.sqrt(1.0 + j / n))
+        out.append({
+            "timestamp": last_ts + timedelta(seconds=step_sec * j),
+            "value": round(y_hat, 3),
+            "lower": round(y_hat - margin, 3),
+            "upper": round(y_hat + margin, 3),
+        })
+    return out

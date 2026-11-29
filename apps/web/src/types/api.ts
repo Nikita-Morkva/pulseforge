@@ -99,11 +99,19 @@ export interface MetricsQuerySummary {
   anomaly_count: number;
 }
 
+export interface ForecastPoint {
+  timestamp: string;
+  value: number;
+  lower: number;
+  upper: number;
+}
+
 export interface MetricsQueryResponse {
   source_id: string;
   metric_name: string;
   summary: MetricsQuerySummary;
   points: MetricPoint[];
+  forecast?: ForecastPoint[];
 }
 
 export type AlertConditionType = 'gt' | 'lt' | 'z_score_gt' | 'downtime';

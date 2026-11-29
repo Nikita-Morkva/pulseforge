@@ -157,10 +157,11 @@ export const api = {
     metric_name: string;
     time_range: TimeRange;
     math_transform?: MathTransformConfig;
+    forecast_steps?: number;
   }) =>
     request<MetricsQueryResponse>('/api/v1/metrics/query', {
       method: 'POST',
-      body: JSON.stringify(payload),
+      body: JSON.stringify({ forecast_steps: 6, ...payload }),
     }),
 
   injectSpike: (payload: {

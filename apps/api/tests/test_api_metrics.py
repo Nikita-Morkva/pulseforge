@@ -30,6 +30,8 @@ async def test_sources_and_metrics_query_and_spike(client: AsyncClient) -> None:
     assert query_resp.status_code == 200
     data = query_resp.json()
     assert len(data["points"]) >= 40
+    assert len(data["forecast"]) == 6
+    assert data["forecast"][0]["lower"] <= data["forecast"][0]["value"] <= data["forecast"][0]["upper"]
     assert data["summary"]["p95"] >= data["summary"]["p50"]
     assert data["summary"]["sla_percent"] == 100.0
 

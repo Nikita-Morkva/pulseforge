@@ -23,6 +23,7 @@ class MetricQueryRequest(BaseModel):
     metric_name: str = Field(..., min_length=1, max_length=64)
     time_range: Literal["5m", "15m", "1h", "6h", "24h"] = "15m"
     math_transform: MathTransformConfig = Field(default_factory=MathTransformConfig)
+    forecast_steps: int = Field(default=6, ge=0, le=24)
 
 
 class MetricQueryPoint(BaseModel):
@@ -49,6 +50,15 @@ class MetricQuerySummary(BaseModel):
     anomaly_count: int
 
 
+class ForecastPoint(BaseModel):
+    """Single OLS linear trend forecast point with 95% confidence band."""
+
+    timestamp: datetime
+    value: float
+    lower: float
+    upper: float
+
+
 class MetricQueryResponse(BaseModel):
     """Response payload for POST /api/v1/metrics/query."""
 
@@ -56,6 +66,7 @@ class MetricQueryResponse(BaseModel):
     metric_name: str
     summary: MetricQuerySummary
     points: list[MetricQueryPoint]
+    forecast: list[ForecastPoint] = Field(default_factory=list)
 
 
 class InjectSpikeRequest(BaseModel):

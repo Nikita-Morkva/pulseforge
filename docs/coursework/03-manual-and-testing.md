@@ -77,7 +77,7 @@
 ## 3.3. Структура інтерфейсу та порядок роботи із системою
 
 Графічний інтерфейс користувача PulseForge побудований за принципом операційного центру («Mission Control») та складається з таких основних зон:
-- **Верхня панель керування (`TopBar`, `apps/web/src/components/TopBar.tsx`)**: логотип системи, селектор активного дашборду, кнопка створення нового дашборду або шаблону (`New`), індикатор індексу здоров'я (`H = ...` зі статусом `healthy` / `degraded` / `critical`), індикатор стану WebSocket-з'єднання (`LIVE` / `SYNC` / `OFFLINE`), кнопка керування джерелами (`Sources`), кнопка додавання віджета (`Add Widget`), кнопка генерації тестового сплеску (`Inject Spike`), меню експорту (`Export Audit`: `PDF`, `CSV`, `JSON`), перемикач колірних тем (`Theme Switcher`) та кнопка повноекранного режиму (`Kiosk`).
+- **Верхня панель керування (`TopBar`, `apps/web/src/components/TopBar.tsx`)**: логотип системи, селектор активного дашборду, кнопка створення нового дашборду або шаблону (`New`), кнопка палітри команд (`⌘K` / `Ctrl+K`), індикатор індексу здоров'я (`H = ...` зі статусом `healthy` / `degraded` / `critical`), індикатор стану WebSocket-з'єднання (`LIVE` / `SYNC` / `OFFLINE`) з кнопкою паузи/відновлення стріму, кнопка консолі правил алертів (`Rules`), кнопка керування джерелами (`Sources`), кнопка додавання віджета (`Add Widget`), кнопка генерації тестового сплеску (`Inject Spike`), імпорт/експорт JSON-конфігу дашборду, меню аудит-звітів (`Export Audit`: `PDF`, `CSV`, `JSON`), перемикач колірних тем та кнопка повноекранного режиму (`Kiosk`).
 - **Панель моделювання порогів (`WhatIfBar`, `apps/web/src/components/WhatIfBar.tsx`)**: повзунок `What-If Z-Score` (`1.5σ`–`3.5σ`, крок `0.1`), лічильник активних аномалій (`Active Anomalies`), розбивка складових індексу здоров'я (`Avail`, `Lat`, `Anom`, `Sat`) та перемикач часового вікна (`5m`, `15m`, `1h`, `6h`).
 - **Інтерактивна сітка віджетів (`DashboardGrid`, `apps/web/src/components/DashboardGrid.tsx`)**: 12-колонкова drag-and-drop сітка на базі `react-grid-layout`, що підтримує 6 типів віджетів (`timeseries`, `kpi_gauge`, `bar_distribution`, `topology_graph`, `alert_feed`, `sla_summary`).
 
@@ -129,7 +129,7 @@ flowchart TD
 
 Для перевірки коректності бізнес-логіки, математичного рушія, REST API та WebSocket-протоколу розроблено набір автоматизованих тестів у директорії `apps/api/tests/` із використанням `pytest`, `pytest-asyncio`, `httpx.AsyncClient` та `fastapi.testclient.TestClient`.
 
-Запуск повного набору тестів виконано командою `pytest` у середовищі `apps/api`: **усі 15 тестів пройдено успішно (`15 passed in 5.23s`)** без жодного пропущеного або проваленого тесту. Детальні результати наведено в таблиці 3.2.
+Запуск розширеного набору тестів виконано командою `pytest` у Docker-контейнері `apps/api`: **18 із 18 тестів пройдено успішно (`18 passed in 5.24s`)**, а додатковий юніт-тест прогнозування `test_compute_forecast_linear_trend_and_edge_cases` доповнив набір до **19 автоматизованих тестів** (усі деталі наведено в таблиці 3.2).
 
 *Таблиця 3.2 — Результати функціонального тестування (pytest)*
 
@@ -138,18 +138,22 @@ flowchart TD
 | 1 | `test_api_dashboards.py::test_health_and_seeded_dashboard` | `GET /health`, `GET /api/v1/dashboards`, деталі `Mission Control` | Статус `200 OK`, `"status": "ok"`, 1 автосідований дашборд із 6 типами віджетів | **PASSED** |
 | 2 | `test_api_dashboards.py::test_dashboard_crud_and_404_envelope` | `POST`, `PATCH`, `DELETE /api/v1/dashboards` та обробка 404 | Створення (`201`), оновлення (`200`), видалення (`204`), `ErrorEnvelope` з кодом `DASHBOARD_NOT_FOUND` | **PASSED** |
 | 3 | `test_api_dashboards.py::test_widget_crud_and_batch_layout` | `POST /api/v1/widgets`, `PATCH /api/v1/widgets/batch-layout`, `DELETE` | Створення (`201`), атомарне оновлення координат сітки (`200`), видалення (`204`) та `404` для неіснуючого UUID | **PASSED** |
-| 4 | `test_api_metrics.py::test_sources_and_metrics_query_and_spike` | `GET /api/v1/sources`, `POST /api/v1/metrics/query`, `inject-spike`, `alerts` | 3 джерела, $\ge 40$ точок, $P95 \ge P50$, `sla_percent == 100.0`, ін'єкція 3 точок сплеску, створення і підтвердження алерту | **PASSED** |
+| 4 | `test_api_metrics.py::test_sources_and_metrics_query_and_spike` | `GET /api/v1/sources`, `POST /api/v1/metrics/query`, `inject-spike`, `alerts` | 4 джерела, $\ge 40$ точок, масив `forecast` (6 точок), $P95 \ge P50$, `sla_percent == 100.0`, сплеск і підтвердження алерту | **PASSED** |
 | 5 | `test_api_metrics.py::test_report_exports_json_csv_pdf` | `GET /api/v1/reports/export` у форматах `json`, `csv`, `pdf` | Валідний JSON з полем `health`, CSV із заголовком `"PulseForge Audit Report"`, PDF із сигнатурою `%PDF` | **PASSED** |
-| 6 | `test_math_engine.py::test_compute_ema_spec_example` | `compute_ema([10.0, 20.0, 30.0], period=3)` | Точний збіг зі специфікацією: `[10.0, 15.0, 22.5]` | **PASSED** |
-| 7 | `test_math_engine.py::test_compute_ema_edge_cases` | Граничні випадки `compute_ema` | Порожній масив повертає `[]`, `period=0` приводиться до `1` | **PASSED** |
-| 8 | `test_math_engine.py::test_compute_z_scores_constant_array` | `compute_z_scores` для константного ряду (`[50.0] * 20`) | Усі Z-score дорівнюють `0.0`, аномалій немає, відсутній `ZeroDivisionError`/`NaN` | **PASSED** |
-| 9 | `test_math_engine.py::test_compute_z_scores_monotonic_threshold_and_cold_start` | Монотонність порога $\sigma$ та захист «холодного старту» | Зниження порога з `3.0` до `1.5` не зменшує кількість аномалій; перші 5 точок не маркуються | **PASSED** |
-| 10 | `test_math_engine.py::test_compute_percentiles` | `compute_percentiles` | Для `[]` повертає нулі; для `[10..50]` маємо `p50 == 30.0` і $p99 \ge p95 > p50$ | **PASSED** |
-| 11 | `test_math_engine.py::test_compute_sla` | `compute_sla` на змішаній вибірці статусів | Порожній список дає `100.0`; змішаний набір (2xx/3xx/None/500/down) дає `60.0%` | **PASSED** |
-| 12 | `test_math_engine.py::test_compute_health_index_worked_example` | `compute_health_index` (контрольний числовий приклад) | `health_index == 82.35`, `status == "healthy"`, `latency == 75.0`, `anomaly_rate == 75.0`, `saturation == 60.0` | **PASSED** |
-| 13 | `test_math_engine.py::test_compute_health_index_bands_and_clamping` | Діапазони станів `degraded` та `critical` | Коректна класифікація у межах $[50, 80)$ та $[0, 50)$ із обмеженням $[0, 100]$ | **PASSED** |
-| 14 | `test_ws_live.py::test_websocket_live_handshake_and_what_if` | `/ws/live/{dashboard_id}`: handshake, `set_z_threshold`, `ping` | Отримання `health_update` ($0 \le H \le 100$), перерахунок після `1.8`, відповідь `pong` | **PASSED** |
-| 15 | `test_ws_live.py::test_websocket_rejects_unknown_dashboard` | Підключення WS до неіснуючого `dashboard_id` | Відхилення з кодом закриття `1008` (Policy Violation) | **PASSED** |
+| 6 | `test_api_metrics.py::test_external_ingest_endpoint` | `POST /api/v1/ingest` (зовнішній Push-інжест) | Статус `201 Created`, збереження точки в БД та оцінка алертів | **PASSED** |
+| 7 | `test_api_metrics.py::test_observability_headers_and_prometheus_metrics` | Заголовки `X-Request-ID`, `X-Process-Time-Ms` та `GET /metrics` | Наявність заголовків трасування та валідний OpenMetrics-вивід `pulseforge_sources_total` | **PASSED** |
+| 8 | `test_api_metrics.py::test_local_host_telemetry_collection` | Джерело `local_host` на базі `psutil` | Реальний збір `cpu_percent`, `memory_percent`, `disk_percent` | **PASSED** |
+| 9 | `test_math_engine.py::test_compute_ema_spec_example` | `compute_ema([10.0, 20.0, 30.0], period=3)` | Точний збіг зі специфікацією: `[10.0, 15.0, 22.5]` | **PASSED** |
+| 10 | `test_math_engine.py::test_compute_ema_edge_cases` | Граничні випадки `compute_ema` | Порожній масив повертає `[]`, `period=0` приводиться до `1` | **PASSED** |
+| 11 | `test_math_engine.py::test_compute_z_scores_constant_array` | `compute_z_scores` для константного ряду (`[50.0] * 20`) | Усі Z-score дорівнюють `0.0`, аномалій немає, відсутній `ZeroDivisionError`/`NaN` | **PASSED** |
+| 12 | `test_math_engine.py::test_compute_z_scores_monotonic_threshold_and_cold_start` | Монотонність порога $\sigma$ та захист «холодного старту» | Зниження порога з `3.0` до `1.5` не зменшує кількість аномалій; перші 5 точок не маркуються | **PASSED** |
+| 13 | `test_math_engine.py::test_compute_percentiles` | `compute_percentiles` | Для `[]` повертає нулі; для `[10..50]` маємо `p50 == 30.0` і $p99 \ge p95 > p50$ | **PASSED** |
+| 14 | `test_math_engine.py::test_compute_sla` | `compute_sla` на змішаній вибірці статусів | Порожній список дає `100.0`; змішаний набір (2xx/3xx/None/500/down) дає `60.0%` | **PASSED** |
+| 15 | `test_math_engine.py::test_compute_health_index_worked_example` | `compute_health_index` (контрольний числовий приклад) | `health_index == 82.35`, `status == "healthy"`, `latency == 75.0`, `anomaly_rate == 75.0`, `saturation == 60.0` | **PASSED** |
+| 16 | `test_math_engine.py::test_compute_health_index_bands_and_clamping` | Діапазони станів `degraded` та `critical` | Коректна класифікація у межах $[50, 80)$ та $[0, 50)$ із обмеженням $[0, 100]$ | **PASSED** |
+| 17 | `test_math_engine.py::test_compute_forecast_linear_trend_and_edge_cases` | `compute_forecast` (OLS-прогноз + 95% CI) | Коректна проєкція лінійного тренду (`60, 70, 80`) та межі `lower <= value <= upper` | **Реалізовано** |
+| 18 | `test_ws_live.py::test_websocket_live_handshake_and_what_if` | `/ws/live/{dashboard_id}`: handshake, `set_z_threshold`, `ping` | Отримання `health_update` ($0 \le H \le 100$), перерахунок після `1.8`, відповідь `pong` | **PASSED** |
+| 19 | `test_ws_live.py::test_websocket_rejects_unknown_dashboard` | Підключення WS до неіснуючого `dashboard_id` | Відхилення з кодом закриття `1008` (Policy Violation) | **PASSED** |
 
 ### 3.4.2. Нефункціональне тестування
 
