@@ -129,7 +129,7 @@ flowchart TD
 
 Для перевірки коректності бізнес-логіки, математичного рушія, REST API та WebSocket-протоколу розроблено набір автоматизованих тестів у директорії `apps/api/tests/` із використанням `pytest`, `pytest-asyncio`, `httpx.AsyncClient` та `fastapi.testclient.TestClient`.
 
-Запуск розширеного набору тестів виконано командою `pytest` у Docker-контейнері `apps/api`: **18 із 18 тестів пройдено успішно (`18 passed in 5.24s`)**, а додатковий юніт-тест прогнозування `test_compute_forecast_linear_trend_and_edge_cases` доповнив набір до **19 автоматизованих тестів** (усі деталі наведено в таблиці 3.2).
+Запуск розширеного набору тестів виконано командою `pytest` у Docker-контейнері `apps/api`: **усі 19 тестів пройдено успішно (`19 passed in 6.82s`)** (усі деталі наведено в таблиці 3.2).
 
 *Таблиця 3.2 — Результати функціонального тестування (pytest)*
 
@@ -151,7 +151,7 @@ flowchart TD
 | 14 | `test_math_engine.py::test_compute_sla` | `compute_sla` на змішаній вибірці статусів | Порожній список дає `100.0`; змішаний набір (2xx/3xx/None/500/down) дає `60.0%` | **PASSED** |
 | 15 | `test_math_engine.py::test_compute_health_index_worked_example` | `compute_health_index` (контрольний числовий приклад) | `health_index == 82.35`, `status == "healthy"`, `latency == 75.0`, `anomaly_rate == 75.0`, `saturation == 60.0` | **PASSED** |
 | 16 | `test_math_engine.py::test_compute_health_index_bands_and_clamping` | Діапазони станів `degraded` та `critical` | Коректна класифікація у межах $[50, 80)$ та $[0, 50)$ із обмеженням $[0, 100]$ | **PASSED** |
-| 17 | `test_math_engine.py::test_compute_forecast_linear_trend_and_edge_cases` | `compute_forecast` (OLS-прогноз + 95% CI) | Коректна проєкція лінійного тренду (`60, 70, 80`) та межі `lower <= value <= upper` | **Реалізовано** |
+| 17 | `test_math_engine.py::test_compute_forecast_linear_trend_and_edge_cases` | `compute_forecast` (OLS-прогноз + 95% CI) | Коректна проєкція лінійного тренду (`60, 70, 80`) та межі `lower <= value <= upper` | **PASSED** |
 | 18 | `test_ws_live.py::test_websocket_live_handshake_and_what_if` | `/ws/live/{dashboard_id}`: handshake, `set_z_threshold`, `ping` | Отримання `health_update` ($0 \le H \le 100$), перерахунок після `1.8`, відповідь `pong` | **PASSED** |
 | 19 | `test_ws_live.py::test_websocket_rejects_unknown_dashboard` | Підключення WS до неіснуючого `dashboard_id` | Відхилення з кодом закриття `1008` (Policy Violation) | **PASSED** |
 
@@ -163,7 +163,7 @@ flowchart TD
 
 | № | Характеристика / критерій | Метод перевірки | Спостережуваний результат | Статус |
 | :---: | :--- | :--- | :--- | :---: |
-| 1 | **Статична типізація TypeScript та production-збірка Frontend** | Виконання `npm run build` (`tsc && vite build`) у `apps/web` | Компіляція TypeScript без помилок, формування оптимізованого бандла Vite за **21.62 с** | **Пройдено** |
+| 1 | **Статична типізація TypeScript та production-збірка Frontend** | Виконання `npm run build` (`tsc && vite build`) у `apps/web` | Компіляція TypeScript без помилок, формування оптимізованого бандла Vite за **21.12 с** | **Пройдено** |
 | 2 | **Контейнеризація та оркестрація** | Запуск `docker compose up -d --build` (`db`, `api`, `web`) | Успішна збірка образів `python:3.13-slim`, `node:20-alpine` та старт `postgres:16-alpine` з проходженням `healthcheck` | **Пройдено** |
 | 3 | **Доступність API та клієнтського UI** | HTTP-запити до `:8000/health`, `:8000/api/v1/dashboards`, `:5173` | `/health` повертає `200 OK`, `/api/v1/dashboards` повертає JSON-масив дашбордів, SPA завантажується на `:5173` | **Пройдено** |
 | 4 | **Автономність розгортання (Zero-Config Fallback)** | Запуск `apps/api` без змінної `DATABASE_URL` | Автоматичне переключення на `sqlite+aiosqlite:///./pulseforge.db` із автостворенням таблиць та сідінгом | **Пройдено** |
