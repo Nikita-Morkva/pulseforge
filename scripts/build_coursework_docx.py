@@ -227,11 +227,11 @@ def add_title_page(doc: Document) -> None:
     info_lines = [
         "Студента ___ курсу групи ________",
         "спеціальності 122 «Комп’ютерні науки»",
-        "____________________________________",
+        "Морква Н. С.",
         "(прізвище, ім’я, по батькові)",
         "",
         "Керівник: __________________________",
-        "Дата захисту: «___» ___________ 202_ р.",
+        "Дата захисту: «___» ___________ 2026 р.",
         "Національна шкала _________________",
         "Кількість балів _____________________",
         "Оцінка ECTS _______________________",
@@ -515,6 +515,24 @@ def main() -> None:
     if tz_file.exists():
         add_structural_heading(doc, "ДОДАТОК А\nТехнічне завдання на курсову роботу", page_break=True)
         parse_markdown_body(doc, tz_file.read_text(encoding="utf-8"), chapter_num=6, skip_top_h1=True)
+
+    # 8. Appendices B, C, D: Key Source Code Listings
+    listings = [
+        ("ДОДАТОК Б\nЛістинг математичного рушія (math_engine.py)", ROOT / "apps" / "api" / "app" / "services" / "math_engine.py"),
+        ("ДОДАТОК В\nЛістинг API обробки метрик та інжесту (metrics.py)", ROOT / "apps" / "api" / "app" / "api" / "v1" / "metrics.py"),
+        ("ДОДАТОК Г\nЛістинг компонента візуалізації часових рядів (TimeseriesWidget.tsx)", ROOT / "apps" / "web" / "src" / "components" / "widgets" / "TimeseriesWidget.tsx"),
+    ]
+    for title, src_path in listings:
+        if src_path.exists():
+            add_structural_heading(doc, title, page_break=True)
+            for line in src_path.read_text(encoding="utf-8").splitlines():
+                p_c = doc.add_paragraph()
+                p_c.alignment = WD_ALIGN_PARAGRAPH.LEFT
+                p_c.paragraph_format.first_line_indent = Cm(0)
+                p_c.paragraph_format.line_spacing = 1.0
+                r = p_c.add_run(line)
+                r.font.name = "Courier New"
+                r.font.size = Pt(9.5)
 
     doc.save(str(OUTPUT_DOCX))
     print(f"Generated: {OUTPUT_DOCX} ({OUTPUT_DOCX.stat().st_size} bytes)")
