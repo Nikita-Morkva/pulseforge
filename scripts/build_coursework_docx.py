@@ -13,6 +13,7 @@ from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml import OxmlElement, parse_xml
 from docx.oxml.ns import nsdecls, qn
 from docx.shared import Cm, Mm, Pt, RGBColor
+from PIL import Image
 
 ROOT = Path(__file__).resolve().parent.parent
 COURSEWORK_DIR = ROOT / "docs" / "coursework"
@@ -113,11 +114,81 @@ def add_p(
     return p
 
 
+_LATEX_SYMBOLS = {
+    r"\alpha": "α",
+    r"\beta": "β",
+    r"\sigma": "σ",
+    r"\mu": "μ",
+    r"\epsilon": "ε",
+    r"\ge": "≥",
+    r"\le": "≤",
+    r"\neq": "≠",
+    r"\times": "×",
+    r"\cdot": "·",
+    r"\land": "∧",
+    r"\lor": "∨",
+    r"\forall": "∀",
+    r"\in": "∈",
+    r"\dots": "…",
+    r"\ldots": "…",
+    r"\sum": "∑",
+    r"\quad": "  ",
+    r"\qquad": "    ",
+    r"\;": " ",
+    r"\!": "",
+    r"\,": " ",
+    r"\mathbb{I}": "I",
+    r"\mathbb{Z}": "ℤ",
+    r"\lfloor": "⌊",
+    r"\rfloor": "⌋",
+    r"\left(": "(",
+    r"\right)": ")",
+    r"\left[": "[",
+    r"\right]": "]",
+}
+
+_SUBSCRIPTS = str.maketrans("0123456789ijknt", "₀₁₂₃₄₅₆₇₈₉ᵢⱼₖₙₜ")
+
+
+def latex_to_unicode(text: str) -> str:
+    """Convert inline/display LaTeX math fragments to clean Unicode for Word."""
+    def _convert_math(expr: str) -> str:
+        s = expr.strip()
+        s = s.replace(r"\begin{cases}", "").replace(r"\end{cases}", "")
+        s = re.sub(r"\\\\(?:\[\d+pt\])?", ";  ", s)
+        s = s.replace("&", " ")
+        # Replace \frac and \dfrac
+        for _ in range(3):
+            s = re.sub(r"\\d?frac\{([^{}]+)\}\{([^{}]+)\}", r"(\1) / (\2)", s)
+        # Replace \sqrt{...}
+        s = re.sub(r"\\sqrt\{([^{}]+)\}", r"√(\1)", s)
+        # Replace \hat{x} and \bar{x}
+        s = re.sub(r"\\hat\{([^{}]+)\}", lambda m: m.group(1) + "\u0302", s)
+        s = re.sub(r"\\bar\{([^{}]+)\}", lambda m: m.group(1) + "\u0304", s)
+        # Replace \text{...}
+        s = re.sub(r"\\text\{([^{}]*)\}", r"\1", s)
+        # Replace known symbols
+        for k, v in _LATEX_SYMBOLS.items():
+            s = s.replace(k, v)
+        # Clean simple subscripts like _0, _1, _t, _{t-1}
+        s = re.sub(r"_\{([^{}]+)\}", lambda m: m.group(1).translate(_SUBSCRIPTS) if re.fullmatch(r"[0-9ijknt]+", m.group(1)) else f"_{m.group(1)}", s)
+        s = re.sub(r"_([0-9ijknt])", lambda m: m.group(1).translate(_SUBSCRIPTS), s)
+        s = re.sub(r"\^\{([^{}]+)\}", r"^(\1)", s)
+        s = s.replace("{", "").replace("}", "")
+        s = re.sub(r"\s{2,}", " ", s)
+        return s.strip()
+
+    # Convert $$...$$ or $...$ segments
+    text = re.sub(r"\$\$(.+?)\$\$", lambda m: _convert_math(m.group(1)), text)
+    text = re.sub(r"\$([^$]+?)\$", lambda m: _convert_math(m.group(1)), text)
+    return text
+
+
 def add_formatted_runs(p, text: str, *, base_bold: bool = False, base_italic: bool = False, size: int = 14) -> None:
     # Clean inline markdown links [label](url) -> label
     text = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", text)
-    # Replace LaTeX math delimiters cleanly for Word readability
-    text = text.replace("$", "")
+    # Convert LaTeX math delimiters cleanly to Unicode
+    text = latex_to_unicode(text)
     parts = re.split(r"(\*\*[^*]+\*\*|`[^`]+`)", text)
     for part in parts:
         if not part:
@@ -189,6 +260,7 @@ def add_subsection_heading(doc: Document, title: str) -> None:
     p.paragraph_format.line_spacing = 1.5
     p.paragraph_format.space_before = Pt(12)
     p.paragraph_format.space_after = Pt(8)
+    p.paragraph_format.keep_with_next = True
     r = p.add_run(title.rstrip("."))
     r.font.name = "Times New Roman"
     r.font.size = Pt(14)
@@ -282,22 +354,72 @@ def render_mermaid_png(code: str, out_name: str) -> Path | None:
     png_path = DIAGRAMS_DIR / f"{out_name}_{digest}.png"
     if png_path.exists() and png_path.stat().st_size > 500:
         return png_path
-    try:
-        resp = httpx.post(
-            "https://kroki.io/mermaid/png",
-            content=code.encode("utf-8"),
-            headers={"Content-Type": "text/plain"},
-            timeout=20.0,
-        )
-        if resp.status_code == 200 and resp.content[:4] == b"\x89PNG":
-            png_path.write_bytes(resp.content)
-            return png_path
-    except Exception:
-        return None
+    for attempt in range(2):
+        try:
+            resp = httpx.post(
+                "https://kroki.io/mermaid/png",
+                content=code.encode("utf-8"),
+                headers={"Content-Type": "text/plain"},
+                timeout=30.0,
+            )
+            if resp.status_code == 200 and resp.content[:4] == b"\x89PNG":
+                png_path.write_bytes(resp.content)
+                return png_path
+            print(f"[WARN] Mermaid {out_name} HTTP {resp.status_code}: {resp.text[:200]}")
+        except Exception as exc:
+            print(f"[WARN] Mermaid {out_name} attempt {attempt + 1} error: {exc}")
     return None
 
 
-def add_markdown_table(doc: Document, table_lines: list[str], chapter_num: int, table_idx: int) -> None:
+def add_figure(doc: Document, img_path: Path | None, caption: str, chapter_num: int, fig_idx: int) -> None:
+    if img_path and img_path.exists():
+        with Image.open(img_path) as im:
+            w_px, h_px = im.size
+        max_w_cm = 16.0
+        max_h_cm = 18.0
+        aspect = h_px / max(1, w_px)
+        target_w = max_w_cm
+        target_h = target_w * aspect
+        if target_h > max_h_cm:
+            target_h = max_h_cm
+            target_w = target_h / max(0.01, aspect)
+
+        p_img = doc.add_paragraph()
+        p_img.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        p_img.paragraph_format.first_line_indent = Cm(0)
+        p_img.paragraph_format.space_before = Pt(8)
+        p_img.paragraph_format.space_after = Pt(4)
+        p_img.paragraph_format.keep_with_next = True
+        p_img.add_run().add_picture(str(img_path), width=Cm(round(target_w, 2)))
+    else:
+        add_p(
+            doc,
+            f"[Зображення {chapter_num}.{fig_idx} недоступне]",
+            italic=True,
+            size=12,
+            align=WD_ALIGN_PARAGRAPH.CENTER,
+            indent=0,
+        )
+
+    clean_cap = latex_to_unicode(caption.strip().rstrip("."))
+    add_p(
+        doc,
+        f"Рисунок {chapter_num}.{fig_idx} – {clean_cap}",
+        size=14,
+        align=WD_ALIGN_PARAGRAPH.CENTER,
+        indent=0,
+        space_before=2,
+        space_after=10,
+    )
+
+
+def add_markdown_table(
+    doc: Document,
+    table_lines: list[str],
+    chapter_num: int,
+    table_idx: int,
+    table_title: str = "",
+) -> None:
     rows = []
     for line in table_lines:
         stripped = line.strip().strip("|")
@@ -309,11 +431,13 @@ def add_markdown_table(doc: Document, table_lines: list[str], chapter_num: int, 
         return
 
     p_num = doc.add_paragraph()
-    p_num.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+    p_num.alignment = WD_ALIGN_PARAGRAPH.LEFT
     p_num.paragraph_format.first_line_indent = Cm(0)
     p_num.paragraph_format.space_before = Pt(8)
-    p_num.paragraph_format.space_after = Pt(2)
-    r_num = p_num.add_run(f"Таблиця {chapter_num}.{table_idx}")
+    p_num.paragraph_format.space_after = Pt(4)
+    p_num.paragraph_format.keep_with_next = True
+    title_suffix = f" – {table_title}" if table_title else ""
+    r_num = p_num.add_run(f"Таблиця {chapter_num}.{table_idx}{title_suffix}")
     r_num.font.name = "Times New Roman"
     r_num.font.size = Pt(14)
 
@@ -322,6 +446,11 @@ def add_markdown_table(doc: Document, table_lines: list[str], chapter_num: int, 
     set_table_borders(table)
 
     for r_i, row_data in enumerate(rows):
+        tr_pr = table.rows[r_i]._tr.get_or_add_trPr()
+        tr_pr.append(parse_xml(f'<w:cantSplit {nsdecls("w")}/>'))
+        if r_i == 0:
+            tr_pr.append(parse_xml(f'<w:tblHeader {nsdecls("w")}/>'))
+
         for c_i, val in enumerate(row_data):
             if c_i >= len(table.rows[r_i].cells):
                 continue
@@ -339,6 +468,43 @@ def add_markdown_table(doc: Document, table_lines: list[str], chapter_num: int, 
     add_p(doc, "", indent=0, spacing=1.0, space_after=6)
 
 
+def add_equation(doc: Document, formula_txt: str, chapter_num: int, eq_idx: int) -> None:
+    """Render a display equation centered with a right-aligned (X.Y) number."""
+    tbl = doc.add_table(rows=1, cols=2)
+    tbl.alignment = WD_TABLE_ALIGNMENT.CENTER
+    # Remove all borders on equation layout table
+    tbl_pr = tbl._tbl.tblPr
+    tbl_pr.append(parse_xml(
+        f'<w:tblBorders {nsdecls("w")}>'
+        '<w:top w:val="none"/><w:bottom w:val="none"/>'
+        '<w:left w:val="none"/><w:right w:val="none"/>'
+        '<w:insideH w:val="none"/><w:insideV w:val="none"/>'
+        "</w:tblBorders>"
+    ))
+    c0, c1 = tbl.rows[0].cells[0], tbl.rows[0].cells[1]
+    c0.width = Cm(15.5)
+    c1.width = Cm(2.5)
+
+    p0 = c0.paragraphs[0]
+    p0.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    p0.paragraph_format.first_line_indent = Cm(0)
+    p0.paragraph_format.space_before = Pt(4)
+    p0.paragraph_format.space_after = Pt(4)
+    r0 = p0.add_run(latex_to_unicode(f"$${formula_txt}$$"))
+    r0.italic = True
+    r0.font.name = "Times New Roman"
+    r0.font.size = Pt(14)
+
+    p1 = c1.paragraphs[0]
+    p1.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+    p1.paragraph_format.first_line_indent = Cm(0)
+    p1.paragraph_format.space_before = Pt(4)
+    p1.paragraph_format.space_after = Pt(4)
+    r1 = p1.add_run(f"({chapter_num}.{eq_idx})")
+    r1.font.name = "Times New Roman"
+    r1.font.size = Pt(14)
+
+
 def parse_markdown_body(
     doc: Document,
     md_text: str,
@@ -350,6 +516,8 @@ def parse_markdown_body(
     i = 0
     fig_idx = 0
     tbl_idx = 0
+    eq_idx = 0
+    pending_table_title = ""
     first_h1_skipped = False
 
     while i < len(lines):
@@ -357,6 +525,24 @@ def parse_markdown_body(
         stripped = line.strip()
 
         if not stripped or stripped == "---":
+            i += 1
+            continue
+
+        # Capture pending table caption (*Таблиця X.Y — Назва*)
+        tbl_cap_m = re.match(r"^\*Таблиця\s+[\d.]+\s*[—–-]\s*(.+?)\*$", stripped)
+        if tbl_cap_m:
+            pending_table_title = tbl_cap_m.group(1).strip()
+            i += 1
+            continue
+
+        # Standalone markdown image ![caption](path)
+        img_m = re.match(r"^!\[([^\]]*)\]\(([^)]+)\)$", stripped)
+        if img_m:
+            fig_idx += 1
+            caption_txt = img_m.group(1).strip() or "Ілюстрація"
+            rel_path = img_m.group(2).strip()
+            img_path = (COURSEWORK_DIR / rel_path).resolve()
+            add_figure(doc, img_path, caption_txt, chapter_num, fig_idx)
             i += 1
             continue
 
@@ -372,24 +558,18 @@ def parse_markdown_body(
             code_str = "\n".join(code_lines).strip()
             if lang == "mermaid":
                 fig_idx += 1
+                caption_txt = "Схема компонентів та потоків даних"
+                # Look ahead for *Рисунок X.Y — ...*
+                j = i
+                while j < len(lines) and not lines[j].strip():
+                    j += 1
+                if j < len(lines):
+                    fig_cap_m = re.match(r"^\*Рисунок\s+[\d.]+\s*[—–-]\s*(.+?)\*$", lines[j].strip())
+                    if fig_cap_m:
+                        caption_txt = fig_cap_m.group(1).strip()
+                        i = j + 1
                 png = render_mermaid_png(code_str, f"ch{chapter_num}_fig{fig_idx}")
-                if png:
-                    p_img = doc.add_paragraph()
-                    p_img.alignment = WD_ALIGN_PARAGRAPH.CENTER
-                    p_img.paragraph_format.first_line_indent = Cm(0)
-                    p_img.paragraph_format.space_before = Pt(6)
-                    p_img.paragraph_format.space_after = Pt(2)
-                    p_img.add_run().add_picture(str(png), width=Cm(16.0))
-                else:
-                    add_p(doc, f"[Mermaid діаграма {chapter_num}.{fig_idx}]", italic=True, size=12, align=WD_ALIGN_PARAGRAPH.CENTER, indent=0)
-                add_p(
-                    doc,
-                    f"Рис. {chapter_num}.{fig_idx} Схема компонентів та потоків даних",
-                    size=14,
-                    align=WD_ALIGN_PARAGRAPH.CENTER,
-                    indent=0,
-                    space_after=8,
-                )
+                add_figure(doc, png, caption_txt, chapter_num, fig_idx)
             else:
                 for cl in code_lines:
                     p_c = doc.add_paragraph()
@@ -408,7 +588,8 @@ def parse_markdown_body(
                 tbl_lines.append(lines[i])
                 i += 1
             tbl_idx += 1
-            add_markdown_table(doc, tbl_lines, chapter_num, tbl_idx)
+            add_markdown_table(doc, tbl_lines, chapter_num, tbl_idx, pending_table_title)
+            pending_table_title = ""
             continue
 
         # Headings
@@ -427,7 +608,8 @@ def parse_markdown_body(
             continue
 
         if stripped.startswith("### "):
-            add_p(doc, stripped[4:].strip(), bold=True, size=14, align=WD_ALIGN_PARAGRAPH.LEFT, indent=1.25, space_before=6, space_after=4)
+            p_h3 = add_p(doc, stripped[4:].strip(), bold=True, size=14, align=WD_ALIGN_PARAGRAPH.LEFT, indent=1.25, space_before=6, space_after=4)
+            p_h3.paragraph_format.keep_with_next = True
             i += 1
             continue
 
@@ -442,7 +624,8 @@ def parse_markdown_body(
                 if i < len(lines):
                     math_buf.append(lines[i].strip().strip("$"))
             formula_txt = " ".join(x for x in math_buf if x)
-            add_p(doc, formula_txt, italic=True, size=14, align=WD_ALIGN_PARAGRAPH.CENTER, indent=0, space_before=6, space_after=6)
+            eq_idx += 1
+            add_equation(doc, formula_txt, chapter_num, eq_idx)
             i += 1
             continue
 

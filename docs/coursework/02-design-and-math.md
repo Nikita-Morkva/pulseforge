@@ -19,45 +19,47 @@
 Узагальнену компонентну архітектуру системи та взаємодію між сервісами наведено на рисунку 2.1.
 
 ```mermaid
-flowchart LR
-    subgraph External["Зовнішні та синтетичні джерела"]
+%%{init: {'theme': 'base', 'themeVariables': {'primaryColor': '#EFF6FF', 'primaryBorderColor': '#1D4ED8', 'primaryTextColor': '#0F172A', 'lineColor': '#334155', 'fontSize': '13px'}}}%%
+flowchart TB
+    subgraph External["Рівень джерел телеметрії"]
+        direction LR
         HTTP["HTTP/HTTPS-ендпоінти"]
-        SIM["Синтетичні генератори телеметрії"]
+        LOCAL["Локальний хост (psutil)"]
+        SIM["Синтетичні генератори та Push API"]
     end
 
-    subgraph DockerCompose["Мережа Docker Compose"]
-        subgraph API["apps/api (Python + FastAPI)"]
-            COL["Сервіс збору та HTTP-пробінгу"]
-            MATH["Математичний рушій (NumPy)"]
-            REST["REST API (/api/v1/*)"]
-            WSHUB["WebSocket Hub (/ws/live/*)"]
-            REP["Експортер звітів (PDF/CSV/JSON)"]
-        end
-
-        subgraph DB["db (PostgreSQL 16 / SQLite fallback)"]
-            PG[("Реляційне та часове сховище")]
-        end
-
-        subgraph WEB["apps/web (React + TypeScript + Vite)"]
-            GRID["Сітка react-grid-layout"]
-            CHARTS["Віджети Apache ECharts"]
-            MODAL["Модальне вікно AddWidgetModal"]
-            WSCLIENT["WebSocket-клієнт"]
-        end
+    subgraph API["Серверний рівень: apps/api (Python 3.13 + FastAPI)"]
+        direction LR
+        COL["Колектор та HTTP-пробінг (httpx)"]
+        MATH["Математичний рушій (NumPy)"]
+        REST["REST API (/api/v1/*) + Експортер"]
+        WSHUB["WebSocket Hub (/ws/live/*)"]
     end
 
-    HTTP -->|"httpx async probe"| COL
-    SIM -->|"Потік тіків"| COL
-    COL -->|"Запис metric_points"| PG
-    COL -->|"Оцінка вікна"| MATH
-    MATH -->|"EMA, Z-Score, індекс H"| WSHUB
-    MATH -->|"Порушення порогів"| PG
-    REST <-->|"SQLAlchemy 2.0 async"| PG
-    REST --> REP
-    WSHUB -->|"ws://.../ws/live/{dashboard_id}"| WSCLIENT
+    subgraph DB["Рівень зберігання: db"]
+        PG[("PostgreSQL 16 / SQLite aiosqlite")]
+    end
+
+    subgraph WEB["Клієнтський рівень: apps/web (React + TypeScript + Vite)"]
+        direction LR
+        WSCLIENT["WebSocket-клієнт"]
+        GRID["Сітка react-grid-layout"]
+        CHARTS["Віджети Apache ECharts"]
+        MODAL["AddWidgetModal / WhatIfBar"]
+    end
+
+    HTTP -->|"httpx probe"| COL
+    LOCAL -->|"psutil"| COL
+    SIM -->|"Тіки / /ingest"| COL
+    COL -->|"metric_points"| PG
+    COL -->|"Вікно даних"| MATH
+    MATH -->|"EMA, Z-Score, H"| WSHUB
+    MATH -->|"AlertEvent"| PG
+    REST <-->|"SQLAlchemy 2.0"| PG
+    WSHUB -->|"ws://.../ws/live/{id}"| WSCLIENT
     WSCLIENT --> GRID
     GRID --> CHARTS
-    MODAL -->|"REST-запит і збереження"| REST
+    MODAL -->|"REST CRUD"| REST
 ```
 
 *Рисунок 2.1 — Компонентна архітектура системи PulseForge*
@@ -80,13 +82,49 @@ flowchart LR
    - на кожному кроці опитування (`scrape_interval_sec`) сервер транслює події `metric_tick` (нове значення, EMA, Z-Score, прапорець аномалії, перцентилі, SLA %), `alert_triggered` (у разі спрацювання правила або перевищення порогу) та `health_update` (оновлений інтегральний індекс здоров’я $H$);
    - клієнт може надсилати керуючі фрейми `{"action": "set_z_threshold", "z_threshold": ...}` для динамічного перерахунку аномалій у режимі «Що-якщо» (What-If).
 
+Послідовність взаємодії клієнта, WebSocket-хабу, математичного рушія та бази даних під час збору метрик і What-If моделювання наведено на рисунку 2.2.
+
+```mermaid
+%%{init: {'theme': 'base', 'themeVariables': {'primaryColor': '#EFF6FF', 'primaryBorderColor': '#1D4ED8', 'primaryTextColor': '#0F172A', 'lineColor': '#334155', 'fontSize': '13px'}}}%%
+sequenceDiagram
+    autonumber
+    participant UI as Клієнт (apps/web)
+    participant WS as WebSocket Hub
+    participant COL as Колектор метрик
+    participant MATH as Математичний рушій
+    participant DB as БД (PostgreSQL/SQLite)
+
+    UI->>WS: Підключення ws://.../ws/live/{dashboard_id}
+    WS->>DB: Перевірка існування дашборду
+    WS-->>UI: Початковий кадр health_update (H, status)
+
+    loop Кожен інтервал опитування (tick)
+        COL->>DB: Запис нової точки MetricPoint
+        COL->>MATH: Передача ковзного вікна W
+        MATH-->>COL: EMA, Z-Score, P50/P95/P99, SLA, H
+        opt Виявлено аномалію або порушено AlertRule
+            COL->>DB: Запис AlertEvent
+            COL-->>WS: Подія alert_triggered
+        end
+        COL-->>WS: Події metric_tick та health_update
+        WS-->>UI: Трансляція оновлень на віджети ECharts
+    end
+
+    UI->>WS: {"action": "set_z_threshold", "z_threshold": 1.8}
+    WS->>MATH: Перерахунок аномалій та H для σ = 1.8
+    WS-->>UI: Оновлений кадр health_update
+```
+
+*Рисунок 2.2 — Діаграма послідовності збору метрик, обчислень та What-If оновлення*
+
 ### 2.1.3. Проєктування структури бази даних
 
 Схема бази даних реалізована за допомогою **SQLAlchemy 2.0 (async)** з використанням переносимих типів (`Uuid`, `JSON().with_variant(JSONB, "postgresql")`, `DateTime(timezone=True)`), що гарантує ідентичну роботу на **PostgreSQL 16** та **SQLite (`aiosqlite`)**.
 
-ER-діаграму бази даних наведено на рисунку 2.2.
+ER-діаграму бази даних наведено на рисунку 2.3.
 
 ```mermaid
+%%{init: {'theme': 'base', 'themeVariables': {'primaryColor': '#EFF6FF', 'primaryBorderColor': '#1D4ED8', 'primaryTextColor': '#0F172A', 'lineColor': '#334155', 'fontSize': '13px'}}}%%
 erDiagram
     DASHBOARDS ||--o{ WIDGETS : contains
     DATA_SOURCES ||--o{ METRIC_POINTS : emits
@@ -159,7 +197,7 @@ erDiagram
     }
 ```
 
-*Рисунок 2.2 — ER-діаграма бази даних системи PulseForge*
+*Рисунок 2.3 — ER-діаграма бази даних системи PulseForge*
 
 Нижче наведено детальну специфікацію усіх шести таблиць бази даних:
 
@@ -183,7 +221,7 @@ erDiagram
 3. **Таблиця `data_sources`** — зберігає налаштування джерел телеметрії (симулятори або реальні HTTP/HTTPS-сервіси):
    - `id` (`UUID`, `PK`) — ідентифікатор джерела;
    - `name` (`VARCHAR(120)`, `NOT NULL`, `UNIQUE`) — унікальна назва джерела;
-   - `source_type` (`VARCHAR(32)`, `NOT NULL`) — тип джерела (`http_probe`, `simulated_host`, `simulated_service`);
+   - `source_type` (`VARCHAR(32)`, `NOT NULL`) — тип джерела (`http_probe`, `local_host`, `simulated_host`, `simulated_service`);
    - `endpoint_url` (`VARCHAR(512)`, `NULLABLE`) — URL для HTTP-перевірки (обов’язковий для `http_probe`);
    - `scrape_interval_sec` (`INTEGER`, `NOT NULL`, за замовчуванням `5`, перевірка `>= 1`) — інтервал опитування в секундах;
    - `is_active` (`BOOLEAN`, `NOT NULL`, за замовчуванням `true`) — прапорець активності збору;
@@ -330,6 +368,10 @@ $$H = \text{clamp}_{[0, 100]}\!\left(w_1 S_{\text{avail}} + w_2 S_{\text{lat}} +
 - `degraded` (деградований): $50.0 \le H < 80.0$;
 - `critical` (критичний): $H < 50.0$.
 
+На рисунку 2.4 наведено ілюстрацію декомпозиції індексу здоров’я $H$ на контрольному числовому прикладі ($\text{SLA}=99.0\%$, $P_{95}=200\text{ мс}$, 5 аномалій зі 100 точок, $U=40\%$, що дає $H = 82.35$).
+
+![Декомпозиція інтегрального індексу здоров’я H (контрольний приклад)](diagrams/ch2_fig5_health_index.png)
+
 ### 2.2.6. Короткострокове прогнозування тренду (OLS Forecasting) та 95% довірчий інтервал
 
 Для проєктування короткострокової траєкторії метрик на $k = 1 \dots H_{\text{steps}}$ кроків уперед (за замовчуванням $H_{\text{steps}} = 6$) система будує лінійну регресію методом найменших квадратів (OLS) над активним вікном $W = [x_0, x_1, \dots, x_{n-1}]$:
@@ -347,26 +389,43 @@ $$\text{Lower}_j = \hat{x}_{n-1+j} - 1.96 \cdot \sigma_{\text{res}} \cdot \sqrt{
 - $\sigma_{\text{res}}$ — оцінка стандартного відхилення залишків моделі;
 - $1.96$ — квантиль стандартного нормального розподілу для рівня довіри 95% (при $n < 3$ прогноз не будується).
 
+Комплексний результат роботи математичного рушія (`compute_ema`, `compute_z_scores` для порогів $\sigma = 2.5$ і $\sigma = 1.8$, а також `compute_forecast`) на часовому ряді затримки зі сплеском показано на рисунку 2.5.
+
+![Математична обробка часового ряду: EMA, Z-score та OLS-прогнозування](diagrams/ch2_fig4_math_ema_zscore.png)
+
 ### 2.2.7. Алгоритм обробки метрик у реальному часі
 
-На рисунку 2.3 подано блок-схему алгоритму потокової обробки телеметрії, що виконується фоновим колектором та математичним рушієм на кожному циклі опитування.
+На рисунку 2.6 подано блок-схему алгоритму потокової обробки телеметрії, що виконується фоновим колектором та математичним рушієм на кожному циклі опитування.
 
 ```mermaid
-flowchart TD
-    START(["Старт циклу опитування (scrape_interval_sec)"]) --> FETCH["Отримання нової точки x_t\n(HTTP-пробінг або генератор)"]
-    FETCH --> SAVE_PT["Збереження MetricPoint у БД"]
-    SAVE_PT --> LOAD_WIN["Вибірка ковзного вікна X\n(останні W точок з БД)"]
-    LOAD_WIN --> CALC_EMA["Обчислення EMA_t за формулою\nEMA_t = alpha * x_t + (1 - alpha) * EMA_t-1"]
-    CALC_EMA --> CALC_Z["Обчислення mu_t, s_t та Z-Score z_t"]
-    CALC_Z --> CALC_PCT["Обчислення P50, P95, P99, SLA % та H"]
-    CALC_PCT --> CHECK_ANOM{"|z_t| > sigma та |B_t| >= 5\nабо порушено AlertRule?"}
-    CHECK_ANOM -->|"Так"| CREATE_ALERT["Запис AlertEvent у БД\nта формування alert_triggered"]
-    CHECK_ANOM -->|"Ні"| BROADCAST
-    CREATE_ALERT --> BROADCAST["Розсилка metric_tick та health_update\nчерез WebSocket Hub"]
-    BROADCAST --> END(["Очікування наступного інтервалу"])
+%%{init: {'theme': 'base', 'themeVariables': {'primaryColor': '#EFF6FF', 'primaryBorderColor': '#1D4ED8', 'primaryTextColor': '#0F172A', 'lineColor': '#334155', 'fontSize': '14px'}}}%%
+flowchart TB
+    subgraph S1["1. Збір даних"]
+        direction LR
+        START(["Старт циклу<br/>(scrape_interval_sec)"]) --> FETCH["Отримання точки x_t<br/>(HTTP / psutil / Gen)"]
+        FETCH --> SAVE_PT["Запис MetricPoint у БД"]
+    end
+
+    subgraph S2["2. Математичний рушій NumPy"]
+        direction LR
+        LOAD_WIN["Вибірка вікна X<br/>(останні W точок)"] --> CALC_EMA["Обчислення EMA_t<br/>та Z-Score z_t"]
+        CALC_EMA --> CALC_PCT["Розрахунок P50/P95/P99,<br/>SLA %, H та OLS"]
+    end
+
+    subgraph S3["3. Алертинг і трансляція"]
+        direction LR
+        CHECK_ANOM{"|z_t| > σ і |B_t| ≥ 5<br/>або AlertRule?"}
+        CHECK_ANOM -->|"Так"| CREATE_ALERT["Запис AlertEvent<br/>та alert_triggered"]
+        CHECK_ANOM -->|"Ні"| BROADCAST["Розсилка metric_tick<br/>та health_update (WS)"]
+        CREATE_ALERT --> BROADCAST
+        BROADCAST --> END(["Очікування наступного тіку"])
+    end
+
+    S1 --> S2
+    S2 --> S3
 ```
 
-*Рисунок 2.3 — Блок-схема алгоритму потокової обробки метрик у реальному часі*
+*Рисунок 2.6 — Блок-схема алгоритму потокової обробки метрик у реальному часі*
 
 ---
 
@@ -374,26 +433,26 @@ flowchart TD
 
 ### 2.3.1. Структурна схема веб-інтерфейсу
 
-Клієнтський веб-застосунок (`apps/web/`) спроєктовано у стилі «Mission-Control» (темна тема за замовчуванням із підтримкою перемикання пресетів `mission-control-dark`, `cyber-amber`, `arctic-light` та повноекранного режиму презентації **Kiosk Mode**). Структурну схему взаємодії основних компонентів інтерфейсу наведено на рисунку 2.4.
+Клієнтський веб-застосунок (`apps/web/`) спроєктовано у стилі «Mission-Control» (темна тема за замовчуванням із підтримкою перемикання пресетів `mission-control-dark`, `cyber-amber`, `arctic-light` та повноекранного режиму презентації **Kiosk Mode**). Структурну схему взаємодії основних компонентів інтерфейсу наведено на рисунку 2.7.
 
 ```mermaid
+%%{init: {'theme': 'base', 'themeVariables': {'primaryColor': '#EFF6FF', 'primaryBorderColor': '#1D4ED8', 'primaryTextColor': '#0F172A', 'lineColor': '#334155', 'fontSize': '13px'}}}%%
 flowchart TD
     APP["App.tsx (Кореневий контейнер інтерфейсу)"]
-    APP --> TOP["TopBar.tsx\n(Вибір дашборду, бейдж H, LIVE, Inject Spike, Export, Kiosk)"]
-    APP --> WHATIF["WhatIfBar.tsx\n(Повзунок Z-Score sigma [1.5, 3.5], вибір діапазону 5m..6h)"]
-    APP --> GRID["DashboardGrid.tsx\n(12-колонкова сітка react-grid-layout, drag & resize)"]
-    APP --> MODAL["AddWidgetModal.tsx\n(3-етапний майстер: Джерело -> Метрика -> Трансформація + прев'ю)"]
-    APP --> DRAWER["SourcesDrawer.tsx\n(Висувна панель керування джерелами даних та HTTP-пробами)"]
+    APP --> TOP["TopBar.tsx<br/>(Дашборди, H, LIVE, Spike, Export, Kiosk)"]
+    APP --> WHATIF["WhatIfBar.tsx<br/>(Повзунок Z-Score σ, діапазон 5m..6h)"]
+    APP --> GRID["DashboardGrid.tsx<br/>(12-кол. сітка react-grid-layout)"]
+    APP --> MODALS["Модальні вікна та панелі<br/>(AddWidget, Sources, Rules, Ctrl+K)"]
 
-    GRID --> W1["TimeseriesWidget.tsx\n(Лінійний графік + EMA + маркери аномалій)"]
-    GRID --> W2["KpiGaugeWidget.tsx\n(Радіальний індикатор Health Index H / метрики)"]
-    GRID --> W3["BarDistributionWidget.tsx\n(Стовпчикова діаграма P50 / P95 / P99)"]
-    GRID --> W4["TopologyGraphWidget.tsx\n(Граф залежностей сервісів)"]
-    GRID --> W5["AlertFeedWidget.tsx\n(Стрічка сповіщень з кнопкою Acknowledge)"]
-    GRID --> W6["SlaSummaryWidget.tsx\n(Таблиця SLA % та бюджету помилок)"]
+    GRID --> W1["TimeseriesWidget<br/>(Лінійний + EMA + OLS)"]
+    GRID --> W2["KpiGaugeWidget<br/>(Радіальний індекс H)"]
+    GRID --> W3["BarDistributionWidget<br/>(Перцентилі P50/P95/P99)"]
+    GRID --> W4["TopologyGraphWidget<br/>(Граф залежностей)"]
+    GRID --> W5["AlertFeedWidget<br/>(Стрічка + Acknowledge)"]
+    GRID --> W6["SlaSummaryWidget<br/>(Таблиця SLA та бюджету)"]
 ```
 
-*Рисунок 2.4 — Структурна схема компонентів веб-інтерфейсу PulseForge*
+*Рисунок 2.7 — Структурна схема компонентів веб-інтерфейсу PulseForge*
 
 Ключові функціональні модулі інтерфейсу:
 - **`TopBar.tsx`** — верхня панель навігації висотою `h-14`, що містить перемикач дашбордів (та кнопку створення нового дашборду), індикатор стану WebSocket-з’єднання (`LIVE`), кольоровий бейдж поточного індексу здоров’я $H$, кнопки **+ Add Widget**, **Inject Spike** (демонстраційний сплеск), меню **Export Audit** (`PDF`, `CSV`, `JSON`), перемикач тем оформлення та кнопку **Kiosk Mode** (блокує перетягування/зміну розміру віджетів і приховує елементи редагування).

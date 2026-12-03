@@ -20,3 +20,5 @@
 16. Hamilton J. D. Time Series Analysis. Princeton : Princeton University Press, 1994. 799 p.
 17. Chandola V., Banerjee A., Kumar V. Anomaly detection: A survey // ACM Computing Surveys. 2009. Vol. 41, no. 3. P. 1–58. DOI: https://doi.org/10.1145/1541880.1541882.
 18. Пасічник В. В., Пасічник О. В., Угрин Д. І. Веб-технології : підручник. Львів : Магнолія 2006, 2018. 336 с.
+19. ReportLab PDF Library User Guide : офіц. документація. ReportLab Inc. URL: https://www.reportlab.com/docs/reportlab-userguide.pdf (дата звернення: 25.11.2026).
+20. pytest: helps you write better programs : офіц. документація. URL: https://docs.pytest.org/en/stable/ (дата звернення: 25.11.2026).
